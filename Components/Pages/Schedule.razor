@@ -1,0 +1,99 @@
+@page "/"
+@implements IDisposable
+@inject ScheduleService Service
+
+<PageTitle>Расписание</PageTitle>
+
+<h1>Расписание</h1>
+
+<div class="toolbar">
+    <button class="btn" @onclick="PrevWeek">←</button>
+    <button class="btn" @onclick="ThisWeek">Сегодня</button>
+    <button class="btn" @onclick="NextWeek">→</button>
+    <span class="range">@weekStart.ToString("d MMM", ru) – @weekStart.AddDays(6).ToString("d MMM yyyy", ru)</span>
+
+    <input class="search" placeholder="Поиск по названию или месту" @bind="search" @bind:event="oninput" />
+    <select @bind="categoryText">
+        <option value="">Все категории</option>
+        @foreach (var c in Enum.GetValues<EventCategory>())
+        {
+            <option value="@c">@c.ToDisplay()</option>
+        }
+    </select>
+
+    <a class="btn primary" href="event/new">+ Событие</a>
+</div>
+
+<div class="week">
+    @for (var i = 0; i < 7; i++)
+    {
+        var day = weekStart.AddDays(i);
+        var items = EventsFor(day).ToList();
+        <section class="day @(day == DateTime.Today ? "today" : "")">
+            <header>
+                <span>@day.ToString("ddd", ru)</span>
+                <strong>@day.Day</strong>
+                <a class="add" title="Добавить событие" href="@($"event/new?date={day:yyyy-MM-dd}")">+</a>
+            </header>
+
+            @if (items.Count == 0)
+            {
+                <p class="empty">Нет событий</p>
+            }
+
+            @foreach (var e in items)
+            {
+                <a class="event cat-@(e.Category.ToString().ToLowerInvariant())" href="@($"event/{e.Id}")">
+                    <time>@TimeLabel(e, day)</time>
+                    <b>@e.Title</b>
+                    @if (!string.IsNullOrWhiteSpace(e.Location))
+                    {
+                        <small>📍 @e.Location</small>
+                    }
+                </a>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo ru = new("ru-RU");
+
+    private DateTime weekStart = StartOfWeek(DateTime.Today);
+    private string search = "";
+    private string categoryText = "";
+
+    private EventCategory? Category =>
+        Enum.TryParse<EventCategory>(categoryText, out var c) ? c : null;
+
+    protected override void OnInitialized() => Service.Changed += OnChanged;
+
+    public void Dispose() => Service.Changed -= OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private static DateTime StartOfWeek(DateTime date) =>
+        date.Date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
+
+    private void PrevWeek() => weekStart = weekStart.AddDays(-7);
+    private void NextWeek() => weekStart = weekStart.AddDays(7);
+    private void ThisWeek() => weekStart = StartOfWeek(DateTime.Today);
+
+    private IEnumerable<ScheduleEvent> EventsFor(DateTime day) =>
+        Service.GetInRange(new TimeSlot { Start = day, End = day.AddDays(1) }).Where(Matches);
+
+    private bool Matches(ScheduleEvent e)
+    {
+        if (Category is { } c && e.Category != c) return false;
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        return e.Title.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || (e.Location?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    private static string TimeLabel(ScheduleEvent e, DateTime day)
+    {
+        var start = e.Slot.Start < day ? day : e.Slot.Start;
+        var end = e.Slot.End > day.AddDays(1) ? day.AddDays(1) : e.Slot.End;
+        return $"{start:HH:mm}–{end:HH:mm}";
+    }
+}

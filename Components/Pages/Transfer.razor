@@ -1,0 +1,97 @@
+@page "/transfer"
+@using System.Text
+@inject ScheduleService Service
+
+<PageTitle>Импорт / экспорт</PageTitle>
+
+<h1>Импорт и экспорт расписания</h1>
+
+<div class="card">
+    <h2>Экспорт</h2>
+    <p>Скачайте расписание в нужном формате (сейчас событий: @Service.GetAll().Count).</p>
+    <div class="actions">
+        <a class="btn primary" href="export/xlsx" download data-enhance-nav="false">Excel (.xlsx)</a>
+        <a class="btn" href="export/json" download data-enhance-nav="false">JSON</a>
+        <a class="btn" href="export/csv" download data-enhance-nav="false">CSV</a>
+        <a class="btn" href="export/ics" download data-enhance-nav="false">iCalendar (.ics)</a>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Импорт</h2>
+    <p>Поддерживаются файлы <b>.xlsx</b>, <b>.json</b>, <b>.csv</b> и <b>.ics</b> (до 2 МБ). Формат определяется по расширению.</p>
+
+    <label class="check">
+        <input type="checkbox" @bind="replace" />
+        Заменить текущее расписание (иначе события добавятся)
+    </label>
+    <label class="check">
+        <input type="checkbox" @bind="allowOverlap" />
+        Разрешить пересечение слотов
+    </label>
+
+    <InputFile OnChange="OnFileSelected" accept=".xlsx,.json,.csv,.ics" />
+
+    @if (result is not null)
+    {
+        @if (result.Error is not null)
+        {
+            <p class="error">@result.Error</p>
+        }
+        else
+        {
+            <p class="ok">Добавлено: @result.Added, пропущено: @result.Skipped.</p>
+            @if (result.Messages.Count > 0)
+            {
+                <ul class="messages">
+                    @foreach (var m in result.Messages)
+                    {
+                        <li>@m</li>
+                    }
+                </ul>
+            }
+        }
+    }
+</div>
+
+@code {
+    private const long MaxSize = 2 * 1024 * 1024;
+
+    private bool replace;
+    private bool allowOverlap;
+    private ImportResult? result;
+
+    private async Task OnFileSelected(InputFileChangeEventArgs args)
+    {
+        var file = args.File;
+        try
+        {
+            using var stream = file.OpenReadStream(MaxSize);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            buffer.Position = 0;
+
+            var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+            if (ext == ".xlsx")
+            {
+                result = Service.ImportXlsx(buffer, replace, allowOverlap);
+                return;
+            }
+
+            using var reader = new StreamReader(buffer, Encoding.UTF8);
+            var text = await reader.ReadToEndAsync();
+
+            result = ext switch
+            {
+                ".json" => Service.ImportJson(text, replace, allowOverlap),
+                ".csv" => Service.ImportCsv(text, replace, allowOverlap),
+                ".ics" => Service.ImportIcs(text, replace, allowOverlap),
+                _ => ImportResult.Fail("Неподдерживаемый формат. Выберите .xlsx, .json, .csv или .ics.")
+            };
+        }
+        catch (IOException)
+        {
+            result = ImportResult.Fail("Файл слишком большой (максимум 2 МБ) или не читается.");
+        }
+    }
+}

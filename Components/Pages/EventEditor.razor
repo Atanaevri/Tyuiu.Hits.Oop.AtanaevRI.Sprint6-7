@@ -1,0 +1,122 @@
+@page "/event/new"
+@page "/event/{Id:guid}"
+@inject ScheduleService Service
+@inject NavigationManager Nav
+
+<PageTitle>@(Id is null ? "Новое событие" : "Редактирование события")</PageTitle>
+
+<h1>@(Id is null ? "Новое событие" : "Редактирование события")</h1>
+
+@if (notFound)
+{
+    <p class="error">Событие не найдено.</p>
+    <a class="btn" href="">К расписанию</a>
+}
+else
+{
+    <EditForm Model="model" OnValidSubmit="Save" class="card form">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <label>Название
+            <InputText @bind-Value="model.Title" />
+        </label>
+
+        <label>Категория
+            <InputSelect @bind-Value="model.Category">
+                @foreach (var c in Enum.GetValues<EventCategory>())
+                {
+                    <option value="@c">@c.ToDisplay()</option>
+                }
+            </InputSelect>
+        </label>
+
+        <div class="row">
+            <label>Начало
+                <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="model.Slot.Start" />
+            </label>
+            <label>Окончание
+                <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="model.Slot.End" />
+            </label>
+        </div>
+
+        <label>Место
+            <InputText @bind-Value="model.Location" />
+        </label>
+
+        <label>Описание
+            <InputTextArea @bind-Value="model.Description" rows="4" />
+        </label>
+
+        <label class="check">
+            <input type="checkbox" @bind="allowOverlap" />
+            Разрешить пересечение с другими событиями
+        </label>
+
+        @if (error != null)
+        {
+            <p class="error">@error</p>
+        }
+
+        <div class="actions">
+            <button type="submit" class="btn primary">Сохранить</button>
+            <a class="btn" href="">Отмена</a>
+            @if (Id is not null)
+            {
+                <button type="button" class="btn danger" @onclick="Delete">
+                    @(confirmDelete ? "Точно удалить?" : "Удалить")
+                </button>
+            }
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    [SupplyParameterFromQuery] public DateTime? Date { get; set; }
+
+    private ScheduleEvent model = new();
+    private bool notFound;
+    private bool allowOverlap;
+    private bool confirmDelete;
+    private string? error;
+
+    protected override void OnParametersSet()
+    {
+        notFound = false;
+        if (Id is Guid id)
+        {
+            var existing = Service.Get(id);
+            if (existing is null) { notFound = true; return; }
+            model = existing;
+        }
+        else
+        {
+            var day = (Date ?? DateTime.Today).Date;
+            model = new ScheduleEvent
+            {
+                Slot = new TimeSlot { Start = day.AddHours(9), End = day.AddHours(10) }
+            };
+        }
+    }
+
+    private void Save()
+    {
+        error = null;
+        var result = Id is null ? Service.Add(model, allowOverlap) : Service.Update(model, allowOverlap);
+        if (!result.Ok)
+        {
+            error = result.Error;
+            return;
+        }
+        Nav.NavigateTo("");
+    }
+
+    private void Delete()
+    {
+        if (!confirmDelete) { confirmDelete = true; return; }
+        Service.Delete(model.Id);
+        Nav.NavigateTo("");
+    }
+}
